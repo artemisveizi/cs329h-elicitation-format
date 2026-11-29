@@ -1,0 +1,24 @@
+{
+ "run": "best_of_four_w0.6_seed0",
+ "arm": "best_of_four",
+ "w": 0.6,
+ "seed": 0,
+ "base": "Qwen/Qwen3-8B",
+ "lora_rank": 16,
+ "beta": 0.1,
+ "batch_pairs": 8,
+ "lr": 5e-05,
+ "lr_schedule": "linear",
+ "adam": {
+  "beta1": 0.9,
+  "beta2": 0.95,
+  "eps": 1e-08
+ },
+ "epochs": 2,
+ "checkpoints": "every 20",
+ "n_pairs": 12960,
+ "total_steps": 3240,
+ "label_file": "data/labels/best_of_four_w0.6_seed0.parquet",
+ "pi_ref": "base",
+ "init": "base"
+}

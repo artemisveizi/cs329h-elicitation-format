@@ -1,0 +1,24 @@
+{
+ "run": "short_only_w0.0_seed1",
+ "arm": "short_only",
+ "w": 0.0,
+ "seed": 1,
+ "base": "Qwen/Qwen3-8B",
+ "lora_rank": 16,
+ "beta": 0.1,
+ "batch_pairs": 8,
+ "lr": 5e-05,
+ "lr_schedule": "linear",
+ "adam": {
+  "beta1": 0.9,
+  "beta2": 0.95,
+  "eps": 1e-08
+ },
+ "epochs": 2,
+ "checkpoints": "every 5 to step 100 then every 20",
+ "n_pairs": 4320,
+ "total_steps": 1080,
+ "label_file": "data/labels/short_only_w0.0_seed1.parquet",
+ "pi_ref": "base",
+ "init": "base"
+}

@@ -1,0 +1,81 @@
+{
+ "n_files": 18,
+ "labels_per_file": 4320,
+ "files": [
+  "best_of_four_w0.6_seed0",
+  "best_of_four_w0.6_seed1",
+  "best_of_four_w0.6_seed2",
+  "best_of_four_w0.75_seed0",
+  "best_of_four_w0.75_seed1",
+  "best_of_four_w0.75_seed2",
+  "compare_two_w0.6_seed0",
+  "compare_two_w0.6_seed1",
+  "compare_two_w0.6_seed2",
+  "compare_two_w0.75_seed0",
+  "compare_two_w0.75_seed1",
+  "compare_two_w0.75_seed2",
+  "long_only_w1.0_seed0",
+  "long_only_w1.0_seed1",
+  "long_only_w1.0_seed2",
+  "short_only_w0.0_seed0",
+  "short_only_w0.0_seed1",
+  "short_only_w0.0_seed2"
+ ],
+ "thorough_share_per_file": {
+  "best_of_four_w0.6_seed0": 0.5916666666666667,
+  "best_of_four_w0.6_seed1": 0.60625,
+  "best_of_four_w0.6_seed2": 0.6069444444444444,
+  "best_of_four_w0.75_seed0": 0.7631944444444444,
+  "best_of_four_w0.75_seed1": 0.7645833333333333,
+  "best_of_four_w0.75_seed2": 0.7506944444444444,
+  "compare_two_w0.6_seed0": 0.6284722222222222,
+  "compare_two_w0.6_seed1": 0.5895833333333333,
+  "compare_two_w0.6_seed2": 0.5930555555555556,
+  "compare_two_w0.75_seed0": 0.7548611111111111,
+  "compare_two_w0.75_seed1": 0.7451388888888889,
+  "compare_two_w0.75_seed2": 0.7520833333333333,
+  "long_only_w1.0_seed0": 1.0,
+  "long_only_w1.0_seed1": 1.0,
+  "long_only_w1.0_seed2": 1.0,
+  "short_only_w0.0_seed0": 0.0,
+  "short_only_w0.0_seed1": 0.0,
+  "short_only_w0.0_seed2": 0.0
+ },
+ "train_prompts": 400,
+ "train_prompt_ids": [
+  "lp0120",
+  "lp0519"
+ ],
+ "best4_label_draws": 25920,
+ "best4_distinct_subsets": 7434,
+ "best4_distinct_subsets_per_prompt": {
+  "mean": 18.585,
+  "min": 8,
+  "max": 29
+ },
+ "pair_label_draws": 51840,
+ "pair_distinct_pairs_drawn_per_prompt": {
+  "mean": 21.9125,
+  "min": 16
+ },
+ "units": {
+  "train": {
+   "best4": 59472,
+   "pair": 22400
+  },
+  "eval": {
+   "pair": 5600
+  },
+  "rating_analysis": {
+   "best3": 9600,
+   "best4": 12800,
+   "best8": 1600,
+   "pair": 5600
+  },
+  "length_calibration": {
+   "best4": 2560,
+   "pair": 1120
+  }
+ },
+ "rated_units_total": 241504
+}

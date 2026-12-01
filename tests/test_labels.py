@@ -61,7 +61,9 @@ def test_units_cover_labels(train):
         assert O.shape == (8, 4) and len({tuple(o) for o in O}) == 8
         assert all((O == c).sum(0).tolist() == [2, 2, 2, 2] for c in set(O.ravel()))
         assert tuple(sorted(O[0])) == labels.SUBSETS4[s]
-    assert (U[U.fmt == "pair"].groupby("prompt_id").size() == 56).all() and len(H) == 3 * 56
+    assert (U[U.fmt == "pair"].groupby("prompt_id").size() == 56).all()
+    # held-out questions: 56 pair + 128 best4 + 96 best3 + 16 best8 units each
+    assert H.groupby("prompt_id").fmt.value_counts().unstack().eq(pd.Series(dict(pair=56, best4=128, best3=96, best8=16))).all().all()
 
 
 def _fake_scores(units, util, b4_bias, pair_bias):

@@ -31,13 +31,15 @@ This regenerates every number and figure of the paper from the stored data. It o
 
 | paper result | output file | produced by |
 |---|---|---|
-| Rating data by menu size (2, 3, 4, 8 answers): agreement with the minority's ranking, measured and predicted | `results/menu_size.json`, `results/menu_size_per_question.parquet` | `src/menu_size.py` |
+| Figure: which comparisons each rating format records inside the minority-preferred category M (schematic, no data) | `results/figures/fig_schematic.{pdf,png}` | `src/paper_figs.py` (`fig_schematic`) |
+| Rating data by menu size (2, 3, 4, 8 answers) on the 220 held-out questions: agreement with the minority's ranking, measured and predicted | `results/menu_size.json`, `results/menu_size_per_question.parquet` | `src/menu_size.py` |
 | Figure: agreement by menu size | `results/figures/fig_menu_size.{pdf,png}` | `src/paper_figs.py` (`fig_menu_size`) |
 | Learned reward of the trained models on the 220 held-out questions: within-M Kendall τ per arm, best-of-four − compare-two, matched pairs − compare-two, with two-level bootstrap CIs | `results/eval_summary.json`, `results/eval_per_question.parquet` | `src/eval.py metrics` |
 | Figure: learned reward by answer length | `results/figures/fig_reward_by_length.{pdf,png}` | `src/paper_figs.py` (`fig_reward_by_length`) |
 | Reranking with the learned reward: whether the pick inside M is the minority's best, and whether the top answer is the majority's best | `results/rerank.json`, `results/rerank.md` | `src/rerank.py` |
 | Figure: pairwise agreement and top-choice accuracy by training arm | `results/figures/fig_arms.{pdf,png}` | `src/paper_figs.py` (`fig_arms`) |
-| Plotted values of all three figures | `results/figures/figure_values.json` | `src/paper_figs.py` |
+| Figure: each persona's normalised score by answer length (appendix) | `results/figures/fig_group_scores.{pdf,png}` | `src/paper_figs.py` (`fig_group_scores`) |
+| Plotted values of the four data figures | `results/figures/figure_values.json` | `src/paper_figs.py` |
 
 The baselines and controls are training arms with their own label files and runs:
 - `long_only` and `short_only`: raters of a single persona;
@@ -76,12 +78,12 @@ Each module's docstring gives its exact definitions and the random seeds it uses
 | 6 | `modal_app.py --mode rate` | the rater, Qwen2.5-7B-Instruct with a short-answer ("concise") and a long-answer ("thorough") persona, scores every unit (`src/rater.py`) | Modal GPU |
 | 7 | `src/labels.py build` | training label files and the yardstick of the 220 heldout questions (`src/choice_model.py`, `src/bt_fit.py`) | local |
 | 8 | `src/matched_pairs.py` | matched-pairs control labels: best-of-four labels with one pair kept per label | local |
-| 9 | `src/menu_size.py` | rating data by menu size (2, 3, 4, 8 answers), measured and predicted | local |
+| 9 | `src/menu_size.py` | rating data by menu size (2, 3, 4, 8 answers) on the 220 heldout questions, measured and predicted | local |
 | 10 | `scripts/train_main.sh`, `scripts/train_matched_pairs.sh` | LoRA DPO training of Qwen3-8B, 21 runs (`src/train_dpo.py`) | Tinker |
 | 11 | `src/eval.py score` | scores the 220 heldout questions' answers under the base model and every trained model | Tinker |
 | 12 | `src/eval.py metrics` | learned-reward agreement with the minority's ranking on the 220 questions, two-level bootstrap (`src/bootstrap.py`) | local |
 | 13 | `src/rerank.py` | reranking with the learned reward | local |
-| 14 | `src/paper_figs.py` | the three figures | local |
+| 14 | `src/paper_figs.py` | the five figures | local |
 
 The local steps one at a time (what `scripts/reproduce.sh` runs):
 
@@ -113,11 +115,11 @@ Every prompt has a `split` (`train` or `heldout`) and a `group`:
 | group | prompts | split | used for |
 |---|---|---|---|
 | `train` | 400 | train | DPO training labels |
-| `eval` | 100 | heldout | evaluation of the trained models |
-| `rating_analysis` | 100 | heldout | evaluation, and the rating-data analysis by menu size |
-| `length_calibration` | 20 | heldout | evaluation, and choosing the length targets |
+| `eval` | 100 | heldout | the rating-data analysis by menu size and the evaluation of the trained models |
+| `rating_analysis` | 100 | heldout | the same two analyses |
+| `length_calibration` | 20 | heldout | the same two analyses, and choosing the length targets |
 
-No model was trained on a heldout prompt.
+No model was trained on a heldout prompt. Both analyses use all 220 heldout questions. The rater scores menus of 2, 3, 4 and 8 answers on every heldout prompt, and menus of 2 and 4 answers on the training prompts. The rater's position effects are estimated separately for each group.
 
 Arms:
 - `compare_two`: pairs;
@@ -153,7 +155,7 @@ To rerun these steps:
 | `data/pool/` | `calibration_grid.parquet` (20 prompts × 34 lengths), `answers.parquet` (620 prompts × 8 answers) |
 | `data/ratings/` | `units.parquet` (every menu shown to the rater), `concise.parquet`, `thorough.parquet` (the rater's letter log-probabilities per unit) |
 | `data/labels/` | `raters.parquet`, the 21 label files `<arm>_w<w>_seed<s>.parquet`, `draw_summary.json`, `summary.json` |
-| `data/yardstick/` | `yardstick.parquet` (per heldout question and answer: utilities, the minority region M), `yardstick_pairs.parquet` (pairwise choice probabilities per persona) |
+| `data/yardstick/` | `yardstick.parquet` (per heldout question and answer: utilities, the minority-preferred category M), `yardstick_pairs.parquet` (pairwise choice probabilities per persona) |
 | `data/runs/<run>/` | training configuration and checkpoint list |
 | `data/scores/` | log-probabilities of the heldout answers under the base model and each run |
 | `results/` | `menu_size.json`, `menu_size_per_question.parquet`, `eval_summary.json`, `eval_per_question.parquet`, `rerank.json`, `rerank.md`, `figures/` |

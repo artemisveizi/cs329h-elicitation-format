@@ -64,6 +64,9 @@
    "pair": 22400
   },
   "eval": {
+   "best3": 9600,
+   "best4": 12800,
+   "best8": 1600,
    "pair": 5600
   },
   "rating_analysis": {
@@ -73,9 +76,11 @@
    "pair": 5600
   },
   "length_calibration": {
+   "best3": 1920,
    "best4": 2560,
+   "best8": 320,
    "pair": 1120
   }
  },
- "rated_units_total": 241504
+ "rated_units_total": 293984
 }

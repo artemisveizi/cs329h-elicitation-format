@@ -10,8 +10,11 @@ Run from the repository root, in this order:
 Outputs go to the results volume (default `b5-results`) and are pulled with
     ./scripts/modal.sh volume get b5-results /pool/calibration_grid.parquet data/pool/
     ./scripts/modal.sh volume get b5-results /pool/answers.parquet data/pool/
-    ./scripts/modal.sh volume get b5-results /ratings/concise.parquet data/ratings/     (and thorough.parquet)
+    ./scripts/modal.sh volume get --force b5-results /ratings/concise.parquet data/ratings/   (and thorough.parquet)
 Every job is resumable; the volume is committed at most every COMMIT_EVERY_S seconds and on exit.
+
+`--mode rate` reads the unit list and the answer pool from data/ (pull the answers after `--mode generate`);
+`--shards K` sets the number of GPU containers per persona (default 8).
 """
 
 import os
@@ -40,7 +43,8 @@ image = (
     .env({"HF_HOME": "/cache/hf", "TOKENIZERS_PARALLELISM": "false", "PYTHONPATH": "/repo/src", "B5_DATA": "/repo/data"})
     .add_local_dir(os.path.join(HERE, "src"), "/repo/src")
 )
-for f in ("prompts.parquet", "targets.json", os.path.join("ratings", "units.parquet")):
+# data files the jobs read (the unit list exists after `labels.py draw`, the answer pool after it has been pulled)
+for f in ("prompts.parquet", "targets.json", os.path.join("ratings", "units.parquet"), os.path.join("pool", "answers.parquet")):
     if os.path.exists(os.path.join(HERE, "data", f)):
         image = image.add_local_file(os.path.join(HERE, "data", f), f"/repo/data/{f}")
 
@@ -109,17 +113,18 @@ def rate_job(persona: str, shard: int, n_shards: int, batch: int = DEFAULT_BATCH
     _hf_token_env()
     results.reload()
     units = pd.read_parquet("/repo/data/ratings/units.parquet")
-    answers = pd.read_parquet(f"{RESULTS_MOUNT}/pool/answers.parquet")
+    answers = pd.read_parquet("/repo/data/pool/answers.parquet")
     order = answers.drop_duplicates("prompt_id").sort_values("prompt_idx").prompt_id.tolist()
     mine = {p for r, p in enumerate(order) if r % n_shards == shard}
+    units = units[units.prompt_id.isin(mine)]
     path = f"{RESULTS_MOUNT}/ratings/{persona}_s{shard}of{n_shards}.parquet"
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
-        rater.rate(units[units.prompt_id.isin(mine)], answers[answers.prompt_id.isin(mine)], persona, path, device="cuda", batch=batch,
-                on_save=_committer())
+        rater.rate(units, answers[answers.prompt_id.isin(mine)], persona, path, device="cuda", batch=batch,
+                   on_save=_committer())
     finally:
         results.commit()
-    return f"rate {persona} shard {shard}/{n_shards}: {path}"
+    return f"rate {persona} shard {shard}/{n_shards}: {len(units)} units -> {path}"
 
 
 @app.function(volumes={"/results": results}, timeout=30 * 60, cpu=2, memory=8192)
@@ -149,7 +154,7 @@ def _wait(calls):
 
 
 @app.local_entrypoint()
-def main(mode: str, batch: int = DEFAULT_BATCH, gpu: str = DEFAULT_GPU):
+def main(mode: str, batch: int = DEFAULT_BATCH, gpu: str = DEFAULT_GPU, shards: int = RATE_SHARDS):
     """mode: calibrate | generate | rate (see the module docstring)."""
     import json
     if mode == "calibrate":
@@ -169,9 +174,8 @@ def main(mode: str, batch: int = DEFAULT_BATCH, gpu: str = DEFAULT_GPU):
     elif mode == "rate":
         print(prefetch.remote([RATER]))
         job = rate_job.with_options(gpu=gpu)
-        _wait([(f"{c}/{k}", job.spawn(c, k, RATE_SHARDS, batch)) for c in PERSONAS for k in range(RATE_SHARDS)])
+        _wait([(f"{c}/{k}", job.spawn(c, k, shards, batch)) for c in PERSONAS for k in range(shards)])
         for c in PERSONAS:
-            print(merge_job.remote([f"ratings/{c}_s{k}of{RATE_SHARDS}.parquet" for k in range(RATE_SHARDS)],
-                                   f"ratings/{c}.parquet"))
+            print(merge_job.remote([f"ratings/{c}_s{k}of{shards}.parquet" for k in range(shards)], f"ratings/{c}.parquet"))
     else:
         raise SystemExit(f"unknown --mode {mode}")

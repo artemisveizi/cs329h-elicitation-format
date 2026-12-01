@@ -23,9 +23,9 @@ Label columns: file, arm, w, seed, rater_id, persona, label_idx, prompt_id, prom
 u_label, probs (choice probabilities aligned with unit), choice (level), pairs (list of [chosen level, rejected level]).
 
 Rating units per group: train, the 4-subsets drawn for the best_of_four labels x 8 dihedral orderings (base
-permutation from default_rng([prompt_idx, subset_id, 11])) + all 28 pairs x 2 orders; eval, all pairs x 2 orders;
-rating_analysis, rater.rating_units + rater.menu_units; length_calibration, rater.rating_units with
-rater.CALIBRATION_LEVELS.
+permutation from default_rng([prompt_idx, subset_id, 11])) + all 28 pairs x 2 orders; every held-out group (eval,
+rating_analysis, length_calibration), rater.rating_units + rater.menu_units, i.e. menus of 2, 3, 4 and 8 answers
+(length_calibration: rating_units with rater.CALIBRATION_LEVELS).
 
 Yardstick, per held-out question: u_B, u_A = the concise and thorough personas' pairwise Bradley-Terry fits to their
 debiased pairwise choices, min-max normalized; M = regret region; approved = within 0.2 of the concise maximum.
@@ -132,14 +132,12 @@ def unit_list(raters, prompts):
         out += [dict(prompt_id=p, group="train", fmt="best4", subset_id=sid, order=list(o)) for o in orders]
     for p in train.prompt_id:
         out += [dict(u, group="train") for u in rater.pair_units(p)]
-    for p in prompts[prompts.group == "eval"].prompt_id:
-        out += [dict(u, group="eval") for u in rater.pair_units(p)]
-    for r in prompts[prompts.group == "rating_analysis"].itertuples():
-        out += [dict(u, group="rating_analysis") for u in rater.rating_units(r.prompt_id, r.prompt_idx)
-                + rater.menu_units(r.prompt_id, r.prompt_idx)]
-    for r in prompts[prompts.group == "length_calibration"].itertuples():
-        out += [dict(u, group="length_calibration")
-                for u in rater.rating_units(r.prompt_id, r.prompt_idx, levels=rater.CALIBRATION_LEVELS)]
+    # held-out questions: menus of every size (2, 3, 4 and 8 answers)
+    for g in HELDOUT_GROUPS:
+        levels = rater.CALIBRATION_LEVELS if g == "length_calibration" else None
+        for r in prompts[prompts.group == g].itertuples():
+            out += [dict(u, group=g) for u in rater.rating_units(r.prompt_id, r.prompt_idx, levels=levels)
+                    + rater.menu_units(r.prompt_id, r.prompt_idx)]
     units = pd.DataFrame(out)[["prompt_id", "group", "fmt", "subset_id", "order"]]
     units["order"] = [[int(x) for x in o] for o in units.order]
     return units

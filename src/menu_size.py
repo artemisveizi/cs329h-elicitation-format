@@ -1,8 +1,8 @@
 """Rating data by menu size: within-M Kendall tau of the reward fitted to the rater's choices, for menus of
-k = 2, 3, 4 and 8 answers, on the 100 rating_analysis questions.
+k = 2, 3, 4 and 8 answers, on the 220 held-out questions (groups eval, rating_analysis and length_calibration).
 
-Rater scores: data/ratings/<persona>.parquet, group rating_analysis (fmt pair and best4 for k = 2 and 4; best3 and
-best8 for k = 3 and 8).
+Rater scores: data/ratings/<persona>.parquet, the three held-out groups (fmt pair and best4 for k = 2 and 4; best3
+and best8 for k = 3 and 8).
 
 Definitions (choice_model): u_A, u_B = each persona's pairwise BT fit to its own order-averaged,
 estimator-(a)-debiased pairwise choices; M = regret_mode(u_A, u_B); within-M tau = ktau(reward[M], u_B[M]). Per
@@ -12,9 +12,9 @@ question, for each k and w:
   pred_shown      the same with each persona choosing by a softmax of its own u (iia_pooled) on the menus shown
   pred_all        the same on all C(8, k) menus of that size
   concise, thorough   the BT fit of that persona's own size-k choices
-Tables: estimator (a), slot effects estimated per persona and menu size (k = 2 and 4 with
+Tables: estimator (a), slot effects estimated per persona, group and menu size (k = 2 and 4 with
 choice_model.condition_tables, k = 3 and 8 with tables_k); choice probabilities averaged over a menu's orderings.
-Summary: mean over questions with the choice_model.boot percentile bootstrap (2,000 resamples, seed 0);
+Summary: mean over the 220 questions with the choice_model.boot percentile bootstrap (2,000 resamples, seed 0);
 differences between consecutive sizes paired by question.
 
 Usage: python src/menu_size.py -> results/menu_size.json, results/menu_size_per_question.parquet
@@ -36,7 +36,7 @@ from prompts import DATA, ROOT, STORED, require  # noqa: E402
 
 RATINGS = os.path.join(DATA, "ratings")
 RESULTS = os.path.join(ROOT, "results")
-GROUP = "rating_analysis"
+GROUPS = ("eval", "rating_analysis", "length_calibration")    # the 220 held-out questions
 PA, PB = choice_model.PA, choice_model.PB                    # thorough (weight w), concise
 PERSONAS = (PB, PA)
 KS = (2, 3, 4, 8)
@@ -85,27 +85,34 @@ def tables_k(df, k, pids):
 
 
 def load_tables(pids=None):
-    """tables[persona][k][pid]: k = 2 -> dict(P), k >= 3 -> dict(S, p, cons); plus slot effects and valid_mass per
-    persona and size. Units of the rating_analysis group, in stored order."""
-    tables, slots, valid_mass = {c: {} for c in PERSONAS}, {}, {}
+    """tables[persona][k][pid]: k = 2 -> dict(P), k >= 3 -> dict(S, p, cons), for the questions of every held-out
+    group; slot effects per (group, persona, k), valid_mass per (persona, fmt), and the group of every question.
+    Each group's tables use that group's own slot effects, estimated over its units in stored order."""
+    tables = {c: {k: {} for k in KS} for c in PERSONAS}
+    slots, valid_mass, group_of = {}, {}, {}
     for c in PERSONAS:
         ratings = pd.read_parquet(os.path.join(RATINGS, f"{c}.parquet"))
-        ratings = ratings[ratings.group == GROUP]
-        pair_best4 = ratings[ratings.fmt.isin(["best4", "pair"])]
-        best3_best8 = ratings[ratings.fmt.isin(["best3", "best8"])]
-        ids = set(pair_best4.prompt_id) & set(best3_best8.prompt_id) if pids is None else set(pids)
-        tab, b_slot, b_pair = choice_model.condition_tables(pair_best4[pair_best4.fmt.isin(["best4", "pair"])], "a", ids)
-        tables[c][2] = {p: dict(P=t["P"]) for p, t in tab.items()}
-        tables[c][4] = {p: dict(S=t["S"], p=t["p"], cons=t["cons_b4"]) for p, t in tab.items()}
-        slots[(c, 2)], slots[(c, 4)] = b_pair.tolist(), b_slot.tolist()
-        for k in (3, 8):
-            d = best3_best8[best3_best8.fmt == FMT[k]]
-            tables[c][k], b = tables_k(d, k, ids)
-            slots[(c, k)] = b.tolist()
-        for f, d in (("pair", pair_best4[pair_best4.fmt == "pair"]), ("best4", pair_best4[pair_best4.fmt == "best4"]), ("best3", best3_best8[best3_best8.fmt == "best3"]),
-                     ("best8", best3_best8[best3_best8.fmt == "best8"])):
-            valid_mass[(c, f)] = d[d.prompt_id.isin(ids)].valid_mass.to_numpy(float)
-    return tables, slots, valid_mass
+        for g in GROUPS:
+            rated = ratings[ratings.group == g]
+            pair_best4 = rated[rated.fmt.isin(["best4", "pair"])]
+            # questions of the group rated at every menu size
+            ids = set.intersection(*[set(rated[rated.fmt == f].prompt_id) for f in ("pair", "best3", "best4", "best8")])
+            if pids is not None:
+                ids &= set(pids)
+            tab, b_slot, b_pair = choice_model.condition_tables(pair_best4, "a", ids)
+            tables[c][2].update({p: dict(P=t["P"]) for p, t in tab.items()})
+            tables[c][4].update({p: dict(S=t["S"], p=t["p"], cons=t["cons_b4"]) for p, t in tab.items()})
+            slots[(g, c, 2)], slots[(g, c, 4)] = b_pair.tolist(), b_slot.tolist()
+            for k in (3, 8):
+                tab_k, b = tables_k(rated[rated.fmt == FMT[k]], k, ids)
+                tables[c][k].update(tab_k)
+                slots[(g, c, k)] = b.tolist()
+            for f in ("pair", "best4", "best3", "best8"):
+                d = rated[rated.fmt == f]
+                valid_mass.setdefault((c, f), []).append(d[d.prompt_id.isin(ids)].valid_mass.to_numpy(float))
+            group_of.update({str(p): g for p in ids})
+    valid_mass = {key: np.concatenate(v) for key, v in valid_mass.items()}
+    return tables, slots, valid_mass, group_of
 
 
 # ------------------------------------------------------------------------------------------------
@@ -211,19 +218,22 @@ def per_question(tables, pids):
 def stage_run():
     """Compute the per-question table and summary and write results/menu_size*.json/.parquet."""
     require(*[(os.path.join(RATINGS, f"{c}.parquet"), STORED) for c in PERSONAS])
-    tables, slots, vm = load_tables()
+    tables, slots, vm, group_of = load_tables()
     # questions rated at every menu size by both personas
-    pids = sorted(set(tables[PB][2]) & set(tables[PB][3]) & set(tables[PB][8]) & set(tables[PA][3]) & set(tables[PA][8]))
+    pids = sorted(set.intersection(*[set(tables[c][k]) for c in PERSONAS for k in KS]))
     per_q = per_question(tables, pids)
+    per_q.insert(1, "group", per_q.prompt_id.map(group_of))
     summary = summarize(per_q)
     ident = identity_k8(tables, pids)
     floor8 = k8_thorough_floor(tables, pids)
     n_M = per_q[(per_q.w == 0.75) & (per_q.k == 2)].set_index("prompt_id").nM
     nM_lt = {str(k): int((n_M < k).sum()) for k in (3, 4, 8)}
-    res = dict(group=GROUP, n_questions=len(pids), summary=summary, identity_k8_max_abs_diff=ident,
+    n_by_group = per_q.drop_duplicates("prompt_id").group.value_counts()
+    res = dict(groups=list(GROUPS), n_questions=len(pids), n_questions_by_group={g: int(n_by_group.get(g, 0)) for g in GROUPS},
+               summary=summary, identity_k8_max_abs_diff=ident,
                k8_thorough_floor=floor8,
                nM_hist={int(a): int(b) for a, b in n_M.value_counts().sort_index().items()}, n_questions_nM_lt_k=nM_lt,
-               slot_effects={f"{c}/k={k}": v for (c, k), v in slots.items()},
+               slot_effects={f"{g}/{c}/k={k}": v for (g, c, k), v in slots.items()},
                valid_mass={f"{c}/{f}": dict(median=float(np.median(v)), min=float(v.min())) for (c, f), v in vm.items()},
                settings=dict(estimator="a", yardstick="u_B = concise pairwise BT; M = regret under the pairwise fits", n_boot=N_BOOT, boot_seed=0, clip=choice_model.CLIP, ws=list(WS), ks=list(KS)))
     os.makedirs(RESULTS, exist_ok=True)

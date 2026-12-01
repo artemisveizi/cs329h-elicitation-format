@@ -12,6 +12,7 @@ A = order[0]:
   best3   16 distinct 3-subsets drawn from the 56 with default_rng(30_000 + prompt_idx), each in all 6 orderings
   best8   the full pool in 16 orderings: a base permutation from default_rng([prompt_idx, 0, 8]), its 8 cyclic shifts
           and the 8 cyclic shifts of its reverse
+Held-out prompts are rated on all four formats (pair, best3, best4, best8); training prompts on pair and best4.
 The rater sees the prompt without the length instruction. Stored per rated unit: prompt_id, group, fmt, subset_id,
 order, logp_letters (raw, not renormalized), valid_mass (probability on the shown letters), n_tokens.
 """

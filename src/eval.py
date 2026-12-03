@@ -119,15 +119,17 @@ def metrics():
     per_question = per_question[["label", "seed", "prompt_id", "group", "tau_reward", "tau_len", "accuracy"]]
     pids = sorted(yardstick)
 
-    def tau_matrix(label):
+    def tau_matrix(label, col="tau_reward"):
         d = per_question[per_question.label == label]
-        return np.array([d[d.seed == s].set_index("prompt_id").tau_reward.reindex(pids).to_numpy(float) for s in SEEDS])
+        return np.array([d[d.seed == s].set_index("prompt_id")[col].reindex(pids).to_numpy(float) for s in SEEDS])
     items = [dict(label=label, **bootstrap.boot2([tau_matrix(label)])) for label in RUN_LABELS]
     items += [dict(label=f"{a} − {b}", **bootstrap.boot2([tau_matrix(a), tau_matrix(b)], [1, -1])) for a, b in DIFFS]
+    len_items = [dict(label=label, **bootstrap.boot2([tau_matrix(label, "tau_len")])) for label in RUN_LABELS]
+    len_items += [dict(label=f"{a} − {b}", **bootstrap.boot2([tau_matrix(a, "tau_len"), tau_matrix(b, "tau_len")], [1, -1])) for a, b in DIFFS]
     os.makedirs(RESULTS, exist_ok=True)
     per_question.to_parquet(os.path.join(RESULTS, "eval_per_question.parquet"))
     with open(os.path.join(RESULTS, "eval_summary.json"), "w") as f:
-        json.dump(dict(n_questions=len(pids), tau_reward=items), f, indent=1, default=float)
+        json.dump(dict(n_questions=len(pids), tau_reward=items, tau_len=len_items), f, indent=1, default=float)
     for it in items:
         print(f"{it['label']:45s} {it['est']:+.3f} [{it['lo']:+.3f}, {it['hi']:+.3f}]")
 

@@ -4,7 +4,8 @@ and results/figures/figure_values.json. Every figure is drawn at its final size 
   fig_schematic         which comparisons each rating format records inside the minority-preferred category (no data)
   fig_menu_size         rating data: agreement with the minority's ranking by menu size, measured vs predicted
   fig_reward_by_length  trained models: learned reward across the 8 pool answers, compare-two vs best-of-four
-  fig_arms              trained models: pairwise agreement and top-choice accuracy by training arm
+  fig_arms              trained models: pairwise agreement and top-choice accuracy by training arm, with agreement
+                        with word count on the three shortest answers
   fig_group_scores      yardstick: each persona's normalised utility across the 8 pool answers
 
 Agreement = share of answer pairs inside the minority-preferred category M that a reward orders as u_B does = (tau + 1) / 2 when
@@ -21,6 +22,7 @@ from math import comb, sqrt
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.legend_handler import HandlerPatch
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Circle, FancyArrowPatch, Rectangle  # noqa: E402
 import numpy as np  # noqa: E402
@@ -113,8 +115,8 @@ def fig_menu_size():
     fig, ax = plt.subplots(figsize=(W_HALF, 2.25))
     chance_line(ax, 50, 0.995, fontsize=7)
     ax.plot(ks, pred, color=COOL_GREY, lw=1.2, ls=(0, (4, 2)), marker="o", ms=4.5, mfc="white", mew=1.0, label="Predicted", zorder=2)
-    ax.errorbar(ks, meas[:, 0], yerr=[meas[:, 0] - meas[:, 1], meas[:, 2] - meas[:, 0]], color=CARDINAL, lw=0, elinewidth=1.3,
-                marker="o", ms=5.5, mec="white", mew=0.8, capsize=0, label="Measured", zorder=3)
+    ax.vlines(ks, meas[:, 1], meas[:, 2], color=CARDINAL, lw=1.3, zorder=3)
+    ax.plot(ks, meas[:, 0], color=CARDINAL, ls="none", marker="o", ms=4.6, mew=0, label="Measured", zorder=4)
     ax.set_xticks(ks)
     ax.set_xlim(1.5, 8.5)
     ax.set_ylim(0, 104)
@@ -188,6 +190,37 @@ def fig_reward_by_length():
 
 
 # ------------------------------------------------------------------------------------------------ figure: arms
+def shortest_three_length_agreement(labels):
+    """Agreement of each run's learned reward with word count on each question's three shortest answers (fewest words
+    first; equal word counts ordered by level), a measure that uses no rater score. Per question: the share of pairs
+    with different word counts that the reward orders shorter-first (tied rewards count one half); mean over the 220
+    questions, then over the 3 seeds, with the two-level bootstrap CI. Returns dict label -> boot2 result."""
+    yardstick = pd.read_parquet(os.path.join(YARDSTICK, "yardstick.parquet")).sort_values(["prompt_id", "level"])
+    pids = sorted(yardstick.prompt_id.unique())
+    words = yardstick.pivot(index="prompt_id", columns="level", values="n_words").reindex(pids).to_numpy(float)
+    shortest = np.array([np.lexsort((np.arange(8), w))[:3] for w in words])          # (220, 3) levels
+    out = {}
+    for label in labels:
+        per_question = []
+        for s in (0, 1, 2):
+            d = load_run(label, s)
+            reward = np.round(0.1 * (d.pivot(index="prompt_id", columns="level", values="lp_pol")
+                                     - d.pivot(index="prompt_id", columns="level", values="lp_ref")).reindex(pids).to_numpy(), 8)
+            vals = []
+            for q in range(len(pids)):
+                scores = []
+                for a, b in ((0, 1), (0, 2), (1, 2)):
+                    i, j = shortest[q, a], shortest[q, b]
+                    if words[q, i] == words[q, j]:
+                        continue
+                    dr = (reward[q, i] - reward[q, j]) * np.sign(words[q, j] - words[q, i])
+                    scores.append(0.5 if dr == 0 else float(dr > 0))
+                vals.append(np.mean(scores))
+            per_question.append(vals)
+        out[label] = bootstrap.boot2([np.array(per_question)])
+    return out
+
+
 def fig_arms():
     """Pairwise agreement inside M and top-choice accuracy (reranking) for every training arm. Returns the values."""
     tau = {e["label"]: e for e in json.load(open(os.path.join(RESULTS, "eval_summary.json")))["tau_reward"]}
@@ -198,12 +231,14 @@ def fig_arms():
     agree = np.array([[(tau[k][f] + 1) * 50 for f in ("est", "lo", "hi")] for k, _, _ in order])
     top = np.array([[rerank_results["results"][f"pick_is_minbest | {k}"][f] * 100 for f in ("est", "lo", "hi")] for k, _, _ in order])
     chance = rerank_results["chance_pick_is_minbest"] * 100
+    length_agreement = shortest_three_length_agreement([k for k, _, _ in order])
+    length_agree = np.array([[length_agreement[k][f] * 100 for f in ("est", "lo", "hi")] for k, _, _ in order])
 
     plt.rcParams.update(BASE)
     fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 2.05), sharey=True)
     ys = np.arange(len(order))[::-1]
     for ax, values, ch, title, xlab in ((axes[0], agree, 50.0, "Pairwise agreement", "Pairs ordered as minority (%)"),
-                                   (axes[1], top, chance, "Top-choice accuracy", "Prompts with minority's best on top (%)")):
+                                   (axes[1], top, chance, "Top-choice accuracy", "Minority's best ranked first (%)")):
         ax.grid(axis="y", visible=False)
         ax.grid(axis="x", visible=True)
         ax.barh(ys, values[:, 0], height=0.58, color=[c for _, _, c in order], lw=0, zorder=2)
@@ -221,7 +256,8 @@ def fig_arms():
         ax.set_title(title, pad=12)
     fig.subplots_adjust(left=0.235, right=0.965, top=0.83, bottom=0.215, wspace=0.14)
     save(fig, "fig_arms", tight=False)
-    return dict(arms=[k for k, _, _ in order], agreement=agree.tolist(), top_choice=top.tolist(), chance_top=chance)
+    return dict(arms=[k for k, _, _ in order], agreement=agree.tolist(), top_choice=top.tolist(), chance_top=chance,
+                length_agreement_shortest_three=length_agree.tolist())
 
 
 # ------------------------------------------------------------------------------------------------ figure: group scores
@@ -239,6 +275,8 @@ def fig_group_scores():
         wide = yardstick.pivot(index="prompt_id", columns="level", values=col).reindex(pids).to_numpy()      # (220, 8)
         series[col] = np.array([[bootstrap.boot2([wide[None, :, j]])[f] for f in ("est", "lo", "hi")] for j in range(8)])
     share = yardstick.groupby("level").inM.mean().to_numpy()
+    in_m_wide = yardstick.pivot(index="prompt_id", columns="level", values="inM").reindex(pids).to_numpy(bool)
+    n_exact_shortest_three = int((in_m_wide == np.array([True, True, True, False, False, False, False, False])).all(axis=1).sum())
 
     plt.rcParams.update(SMALL)
     fig, ax = plt.subplots(figsize=(W_HALF, 2.25))
@@ -262,8 +300,8 @@ def fig_group_scores():
     ax.legend(loc="center right", bbox_to_anchor=(1.0, 0.39), handlelength=1.6, borderaxespad=0.2)
     fig.subplots_adjust(**HALF_ADJUST)
     save(fig, "fig_group_scores", tight=False)
-    return dict(words=words.tolist(), share_in_M=share.tolist(), minority=series["u_concise_norm"].tolist(),
-                majority=series["u_thorough_norm"].tolist())
+    return dict(words=words.tolist(), share_in_M=share.tolist(), n_exact_shortest_three=n_exact_shortest_three,
+                minority=series["u_concise_norm"].tolist(), majority=series["u_thorough_norm"].tolist())
 
 
 # ------------------------------------------------------------------------------------------------ figure: schematic
@@ -275,15 +313,19 @@ SCHEM_REGION = (0.2, 2.9)                                  # x range of the shad
 
 def _schematic_arc(ax, x0, x1, y, inside):
     """Recorded pair 'chosen (x0) beats other (x1)', drawn as an arc above the row."""
-    span = abs(x1 - x0)
-    rad = (-0.55 if x1 > x0 else 0.55) * (1.0 if span < 1.5 else 0.42 if span < 3.5 else 0.36)
+    rad = -0.28 if x1 > x0 else 0.28
     ax.add_patch(FancyArrowPatch((x0, y + SCHEM_R * 0.9), (x1, y + SCHEM_R * 0.9), connectionstyle=f"arc3,rad={rad}",
                                  arrowstyle="-|>", mutation_scale=7, shrinkA=1.5, shrinkB=1.5,
                                  lw=1.6 if inside else 0.8, color=CARDINAL if inside else COOL_GREY,
                                  zorder=4 if inside else 3))
 
 
-def _schematic_panel(ax, title, shown, picks, footer):
+def _legend_circle(legend, orig_handle, xdescent, ydescent, width, height, fontsize):
+    r = min(width, height) * 0.45
+    return Circle((width / 2 - xdescent, height / 2 - ydescent), r)
+
+
+def _schematic_panel(ax, title, shown, picks, footer, note_maj_in_M=None):
     """One rating format: the answers shown to a majority and a minority rater, each rater's pick, and the pairs
     that the pick records."""
     ax.add_patch(Rectangle((SCHEM_REGION[0], 0.3), SCHEM_REGION[1] - SCHEM_REGION[0], 3.5, color=FOG, alpha=0.55, lw=0, zorder=0))
@@ -292,15 +334,18 @@ def _schematic_panel(ax, title, shown, picks, footer):
     for row, y in SCHEM_ROWS.items():
         for k, x in SCHEM_X.items():
             if k not in shown:                                       # in the pool, not on this menu
-                ax.add_patch(Circle((x, y), SCHEM_R, fc="none", ec=GREY_40, lw=0.7, ls=(0, (1.5, 1.5)), zorder=2))
+                ax.add_patch(Circle((x, y), SCHEM_R, fc="none", ec=GREY_40, lw=0.8, ls=(0, (1.5, 1.5)), zorder=2))
             else:
                 ax.add_patch(Circle((x, y), SCHEM_R, fc=BLACK if k == picks[row] else "white", ec=BLACK, lw=1.0, zorder=5))
         for k in shown:
             if k != picks[row]:
                 _schematic_arc(ax, SCHEM_X[picks[row]], SCHEM_X[k], y, inside={picks[row], k} == {"s1", "s2"})
+    if note_maj_in_M:
+        ax.text((SCHEM_X["s1"] + SCHEM_X["s2"]) / 2, SCHEM_ROWS["maj"] - SCHEM_R - 0.14, note_maj_in_M,
+                ha="center", va="top", fontsize=7.5, color=COOL_GREY, style="italic")
     ax.annotate("", xy=(5.75, 0.12), xytext=(0.55, 0.12), arrowprops=dict(arrowstyle="-|>", lw=0.7, color=COOL_GREY, mutation_scale=7))
     ax.text(3.15, -0.02, "response length", ha="center", va="top", fontsize=8, color=COOL_GREY)
-    ax.text(3.15, -0.6, "Votes inside the category", ha="center", va="top", fontsize=8, color=COOL_GREY)
+    ax.text(3.15, -0.6, "Recorded pairs inside category", ha="center", va="top", fontsize=8, color=COOL_GREY)
     ax.text(3.15, -0.98, footer, ha="center", va="top", fontsize=9.5, color=BLACK)
     ax.set_title(title, loc="center", pad=4)
     ax.set_xlim(0.1, 6.0)
@@ -314,16 +359,18 @@ def fig_schematic():
     category; under best-of-four a decisive majority rater picks a long answer, so only minority raters do."""
     plt.rcParams.update(BASE)
     fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 2.7))
-    _schematic_panel(axes[0], "Compare-two", ("s1", "s2"), dict(maj="s2", min="s1"), "longer 75%      shorter 25%")
-    _schematic_panel(axes[1], "Best-of-four", ("s1", "s2", "l1", "l2"), dict(maj="l2", min="s1"), "longer 0%      shorter 25%")
+    _schematic_panel(axes[0], "Compare-two", ("s1", "s2"), dict(maj="s2", min="s1"), "75% majority      25% minority")
+    _schematic_panel(axes[1], "Best-of-four", ("s1", "s2", "l1", "l2"), dict(maj="l2", min="s1"),
+                     "0% majority      100% minority", note_maj_in_M="not compared")
     for row, lab in (("maj", "Majority rater\n(75%)"), ("min", "Minority rater\n(25%)")):
         axes[0].text(-0.05, SCHEM_ROWS[row], lab, ha="right", va="center", fontsize=9, color=BLACK, linespacing=1.15)
-    handles = [Line2D([], [], marker="o", ls="none", ms=6.5, mfc=BLACK, mec=BLACK, label="chosen"),
-               Line2D([], [], marker="o", ls="none", ms=6.5, mfc="white", mec=BLACK, label="shown"),
-               Line2D([], [], marker="o", ls="none", ms=6.5, mfc="none", mec=GREY_40, mew=0.7, label="not shown"),
+    handles = [Circle((0, 0), 1, fc=BLACK, ec=BLACK, lw=1.0, label="chosen"),
+               Circle((0, 0), 1, fc="white", ec=BLACK, lw=1.0, label="shown"),
+               Circle((0, 0), 1, fc="none", ec=GREY_40, lw=0.9, ls=(0, (1.5, 1.5)), label="not shown"),
                Line2D([], [], color=COOL_GREY, lw=0.9, label="recorded pair"),
                Line2D([], [], color=CARDINAL, lw=1.8, label="recorded pair inside the category")]
-    fig.legend(handles=handles, loc="lower center", ncol=5, handlelength=1.3, columnspacing=1.0, handletextpad=0.4, borderaxespad=0.1,
+    fig.legend(handles=handles, handler_map={Circle: HandlerPatch(patch_func=_legend_circle)},
+               loc="lower center", ncol=5, handlelength=1.3, columnspacing=1.0, handletextpad=0.4, borderaxespad=0.1,
                bbox_to_anchor=(0.5, 0.0), fontsize=8.5)
     fig.subplots_adjust(wspace=0.06, left=0.165, right=0.995, top=0.925, bottom=0.085)
     save(fig, "fig_schematic", tight=False)
